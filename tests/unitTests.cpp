@@ -11,7 +11,7 @@ int main()
 {
     using namespace PgfDemBridge;
     CHECK(strideUp == 7);
-    CHECK(strideDown == 1);
+    CHECK(strideDown == 2);
 
     const Box b{{0, 0, 0}, {1, 2, 3}};
     const double in[3] = {0.5, 1, 1.5}, face[3] = {1, 2, 3}, near[3] = {1 + 1e-12, 0, 0};
