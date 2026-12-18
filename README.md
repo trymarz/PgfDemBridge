@@ -1,7 +1,7 @@
 # PgfDemBridge
 
 Coupling bridge between OpenFOAM ([porousGasificationFoam](https://github.com/trymarz/porousGasificationFoam))
-and Yade DEM ([yade-pgf](https://github.com/trymarz/yade-pgf)) over MPI: coupling protocol v2.
+and Yade DEM ([yade-pgf](https://github.com/trymarz/yade-pgf)) over MPI: coupling protocol v3.
 
 The plan and the design decisions are tracked in
 [porousGasificationFoam#328](https://github.com/trymarz/porousGasificationFoam/issues/328).
@@ -10,7 +10,7 @@ The core will be plain C++17 and MPI, used by both sides:
 
 **Status:** the core and its mock sides exist (`src/`, `tests/`, #328 box 2). The adapters in PGF and yade-pgf do not yet.
 
-## How v2 works
+## How v3 works
 
 ![Groups](prototype/doc/1-groups.png)
 
@@ -67,7 +67,7 @@ PgfDemBridge::FoamSide foam(PgfDemBridge::LambdaMode::rate, meshBox);
 for (;;) {
     const auto& up = foam.receive();             // pos[3], vel[3], lambda per body
     if (foam.stopped()) break;                   // the DEM side closed early
-    // ... locate each body, one value each (NaN if not found) ...
+    // ... locate each body: {value, action} each (NaN, NaN if not found) ...
     foam.reply(values.data(), deltaT, lastStep);
     if (foam.done()) break;
 }
@@ -81,7 +81,7 @@ dem.close();
 
 - **Handshake:** magic, version, side, MPI thread level, lambdaMode and strides, then each Foam rank's mesh box. Any mismatch aborts on every rank with one message from bridge rank 0.
 - **Neighbour graph:** built at the first exchange from the DEM ranks' edges (`MPI_Dist_graph_create`). A DEM rank asks for a rebuild when a body enters the box of a Foam rank that is not yet its neighbour. The graph only grows, so it is rebuilt at most once per Foam rank per DEM rank.
-- **Layout:** up `pos[3], vel[3], lambda` in both modes; down one value per body, in the same order. Lambda goes up in apparentVolume mode too, because PGF's `lambda` field is built from it and the apparentVolume regression case checks that field (`--mean-below lambda=1`). A body on a shared face goes to every Foam rank whose box holds it, and the lowest Foam rank that found it sets its value (v1's rule).
+- **Layout:** up `pos[3], vel[3], lambda` in both modes; down `value, action` per body, in the same order: `value` is lambdaDot or r, `action` a `PgfDemBridge::Action` code as a double (0 keep, 1 remove; a DEM side fails on a code it does not handle). Lambda goes up in apparentVolume mode too, because PGF's `lambda` field is built from it and the apparentVolume regression case checks that field (`--mean-below lambda=1`). A body on a shared face goes to every Foam rank whose box holds it, and the lowest Foam rank that found it sets its value (v1's rule).
 - **End of run:** Foam's last `reply()` sets done. Either side may call `close()` early; the other side sees `stopped` at its next step. Then both sides run a barrier and free their communicators.
 - **Errors:** MPI errors are returned, then reported with the world rank and stage, then the run is aborted on world. An `ErrorHandler` can route the message (e.g. to OpenFOAM's `FatalError`); it must not exit or finalize MPI. A side destroyed without `close()` also aborts the run, so the peer never waits forever.
 

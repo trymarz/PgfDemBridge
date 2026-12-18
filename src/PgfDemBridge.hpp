@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*---------------------------------------------------------------------------*\
-PgfDemBridge: coupling protocol v2 between porousGasificationFoam (OpenFOAM)
+PgfDemBridge: coupling protocol v3 between porousGasificationFoam (OpenFOAM)
 and Yade DEM (yade-pgf). Plain C++17 and MPI-3.1; no OpenFOAM or Yade headers.
 
 Launch. One mpirun starts every rank of both programs. Each program first
@@ -22,9 +22,10 @@ Collectives on the bridge (a dup of world), in this order:
   close    if not done: the step header with stop = 1; then Barrier, free.
 
 Layout. Up, per body: pos[3], vel[3], lambda (PGF's lambda field and the
-apparentVolume regression read it in both modes). Down, one
-double per body in the same order (lambdaDot, or the apparentVolume factor
-r); NaN where the Foam rank did not find the body. No ids cross: a DEM rank
+apparentVolume regression read it in both modes). Down, per body in the same
+order: value (lambdaDot, or the apparentVolume factor r) and action (an Action
+code as a double: what the mesh wants done to the body); both NaN where the
+Foam rank did not find the body. No ids cross: a DEM rank
 sends each body to every Foam rank whose mesh box holds its centre, and takes
 the value of the first such Foam rank (lowest rank) that found it.
 
@@ -53,15 +54,19 @@ namespace PgfDemBridge
 {
 
 constexpr int magic = 0x50474644;   // "PGFD"
-constexpr int protocolVersion = 2;
+constexpr int protocolVersion = 3;
 
 enum class LambdaMode : int { rate = 0, apparentVolume = 1 };
 
 //- Doubles per body sent up: pos[3], vel[3], lambda.
 constexpr int strideUp = 7;
 
-//- Doubles per body sent down: one value, NaN if not found.
-constexpr int strideDown = 1;
+//- Doubles per body sent down: value, action; both NaN if not found.
+constexpr int strideDown = 2;
+
+//- The action slot: what the mesh wants done to a body. New codes may be
+//  added; a DEM side must fail on a code it does not handle.
+enum class Action : int { keep = 0, remove = 1 };
 
 //- Axis-aligned box; contains() uses v1's relative tolerance (PgfCoupling::inBox).
 struct Box
@@ -129,7 +134,7 @@ private:
 };
 
 
-//- The OpenFOAM side: receive bodies, answer with one value each.
+//- The OpenFOAM side: receive bodies, answer each with {value, action}.
 class FoamSide : public Bridge
 {
 public:
@@ -142,7 +147,8 @@ public:
     std::size_t nBodies() const { return up_.size()/strideUp; }
     bool stopped() const { return stopped_; }
 
-    //- Step, part 2 (collective): one value per received body, then dt and done.
+    //- Step, part 2 (collective): strideDown doubles per received body
+    //  {value, action}, then dt and done.
     void reply(const double* values, double dt, bool done);
 
 private:
@@ -152,7 +158,7 @@ private:
 };
 
 
-//- The DEM side: send bodies, get one value each.
+//- The DEM side: send bodies, get {value, action} for each.
 class DemSide : public Bridge
 {
 public:
@@ -160,7 +166,8 @@ public:
     explicit DemSide(MPI_Comm world = MPI_COMM_WORLD, int expectLambdaMode = -1, ErrorHandler onError = {});
 
     //- One exchange (collective). up: n bodies, strideUp doubles each;
-    //  values: n doubles out, NaN where no Foam rank found the body.
+    //  values: strideDown*n doubles out {value, action}, NaN where no Foam
+    //  rank found the body.
     Control exchange(const double* up, std::size_t n, double* values);
 
     //- Bodies of the last exchange that no Foam rank found (this rank).

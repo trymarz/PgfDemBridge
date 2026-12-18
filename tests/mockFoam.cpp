@@ -32,8 +32,8 @@ int main(int argc, char* argv[])
     {
         const std::vector<double>& up = side.receive();
         if (side.stopped()) break;
-        std::vector<double> v(side.nBodies(), std::numeric_limits<double>::quiet_NaN());
-        for (std::size_t i = 0; i < v.size(); ++i)
+        std::vector<double> v(PgfDemBridge::strideDown*side.nBodies(), std::numeric_limits<double>::quiet_NaN());
+        for (std::size_t i = 0; i < side.nBodies(); ++i)
         {
             const double* r = &up[PgfDemBridge::strideUp*i];
             if (!slab(f).contains(r) || r[3] != 2.0*r[0] || r[5] != 2.0*r[2] || r[6] != r[0] + r[1])
@@ -41,7 +41,7 @@ int main(int argc, char* argv[])
                 std::fprintf(stderr, "mock-foam %d: bad record %zu at step %d\n", f, i, s);
                 MPI_Abort(MPI_COMM_WORLD, 4);
             }
-            if (finds(f, nF, r, closed)) { v[i] = value(f, r, mode); ++found; }
+            if (finds(f, nF, r, closed)) { v[2*i] = value(f, r, mode); v[2*i + 1] = action(r); ++found; }
         }
         side.reply(v.data(), 1e-3*(s + 1), s == steps - 1);
     }

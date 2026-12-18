@@ -32,7 +32,7 @@ int main(int argc, char* argv[])
     for (; s != stopAt; ++s)
     {
         const int n = nBodies(d, s);
-        std::vector<double> up(su*n), v(n);
+        std::vector<double> up(su*n), v(PgfDemBridge::strideDown*n);
         for (int i = 0; i < n; ++i) body(d, s, i, nF, &up[PgfDemBridge::strideUp*i]);
         const PgfDemBridge::Control c = side.exchange(up.data(), n, v.data());
         if (c.stopped) { stopped = true; break; }
@@ -42,15 +42,20 @@ int main(int argc, char* argv[])
             int owner = -1;
             for (int f = 0; f < nF && owner < 0; ++f) if (finds(f, nF, r, closed)) owner = f;
             const double want = owner < 0 ? std::numeric_limits<double>::quiet_NaN() : value(owner, r, mode);
-            const bool ok = owner < 0 ? std::isnan(v[i]) : std::abs(v[i] - want) < 1e-9*std::abs(want);
+            const double got = v[2*i], act = v[2*i + 1];
+            const bool ok = owner < 0
+              ? std::isnan(got) && std::isnan(act)
+              : std::abs(got - want) < 1e-9*std::abs(want) && act == action(r);
             if (!ok)
             {
-                std::fprintf(stderr, "mock-dem %d: body %d step %d got %.17g, want %.17g\n", d, i, s, v[i], want);
+                std::fprintf(stderr, "mock-dem %d: body %d step %d got {%.17g, %g}, want %.17g\n", d, i, s, got, act, want);
                 MPI_Abort(MPI_COMM_WORLD, 4);
             }
             owner < 0 ? ++lost : ++applied;
         }
-        if (side.nLost() != int(n - std::count_if(v.begin(), v.end(), [](double x) { return !std::isnan(x); })) ||
+        int nNan = 0;
+        for (int i = 0; i < n; ++i) nNan += std::isnan(v[2*i]);
+        if (side.nLost() != nNan ||
             std::abs(c.dt - 1e-3*(s + 1)) > 1e-15)
         {
             std::fprintf(stderr, "mock-dem %d: nLost or dt wrong at step %d\n", d, s);

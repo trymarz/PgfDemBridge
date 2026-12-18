@@ -33,6 +33,9 @@ inline double value(int f, const double* rec, LambdaMode m)
 }
 
 //- Body i of DEM rank d at step s: a window that drifts in x, so the graph must grow.
+//- Action code Foam sends with each found body; DEM checks it.
+inline double action(const double* rec) { return rec[1] + rec[2] > 1.0 ? 1.0 : 0.0; }
+
 inline void body(int d, int s, int i, int nF, double* rec)
 {
     unsigned u = 2654435761u*unsigned(1 + d*7919 + s*104729 + i*31);

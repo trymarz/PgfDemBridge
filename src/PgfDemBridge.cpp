@@ -316,7 +316,7 @@ void FoamSide::reply(const double* values, double dt, bool done)
     for (std::size_t k = 0; k < out_.size(); ++k)
     {
         const int j = indexOf(in_, out_[k]);
-        if (j >= 0) { sc[k] = inCount_[j]; sd[k] = inDispl_[j]; }
+        if (j >= 0) { sc[k] = strideDown*inCount_[j]; sd[k] = strideDown*inDispl_[j]; }
     }
     std::vector<int> zero(in_.size(), 0);
     check
@@ -363,7 +363,7 @@ Control DemSide::exchange(const double* up, std::size_t n, double* values)
             peers.push_back(foamRanks_[f]);
         }
     }
-    std::fill(values, values + n, nan);
+    std::fill(values, values + strideDown*n, nan);
     if (stepHeader(want, false))
     {
         nLost_ = int(n);
@@ -407,12 +407,13 @@ Control DemSide::exchange(const double* up, std::size_t n, double* values)
     );
 
     // Values come back into the slots of the records they answer.
-    std::vector<double> back(recBody.size(), nan);
+    const int sdn = strideDown;
+    std::vector<double> back(sdn*recBody.size(), nan);
     std::vector<int> rc(in_.size(), 0), rd(in_.size(), 0);
     for (std::size_t j = 0; j < in_.size(); ++j)
     {
         const int k = indexOf(out_, in_[j]);
-        if (k >= 0) { rc[j] = cnt[k]; rd[j] = disp[k]; }
+        if (k >= 0) { rc[j] = sdn*cnt[k]; rd[j] = sdn*disp[k]; }
     }
     check
     (
@@ -431,11 +432,13 @@ Control DemSide::exchange(const double* up, std::size_t n, double* values)
         if (k < 0) continue;
         for (int i = disp[k]; i < disp[k] + cnt[k]; ++i)
         {
-            double& v = values[recBody[i]];
-            if (std::isnan(v) && !std::isnan(back[i])) v = back[i];
+            double* v = values + sdn*recBody[i];
+            const double* b = &back[sdn*i];
+            if (std::isnan(v[0]) && !std::isnan(b[0])) std::copy(b, b + sdn, v);
         }
     }
-    nLost_ = int(std::count_if(values, values + n, [](double v) { return std::isnan(v); }));
+    nLost_ = 0;
+    for (std::size_t b = 0; b < n; ++b) nLost_ += std::isnan(values[sdn*b]);
     return control(0, false);
 }
 
